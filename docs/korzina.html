@@ -14,8 +14,6 @@
     <script type="text/javascript" src="/js/yandex-metrika.js" defer></script>
     <script type="text/javascript" src="/js/korzina.js"></script>
 
-    <!-- JS to send emails via emailjs.com: -->
-	<script type="text/javascript" src="https://cdn.jsdelivr.net/npm/@emailjs/browser@3/dist/email.min.js"></script>
 
     <link rel="stylesheet" href="/css/style.css" type="text/css"/>
     <link rel="stylesheet" href="/css/lightbox.css" type="text/css" media="screen" />
@@ -130,16 +128,34 @@
 <div id="order-summary" style="display:none; margin-top: 20px;"></div>
 
 <script type="text/javascript">
-    // Инициализация EmailJS с Public Key
-	emailjs.init("i3HpqvdgITUgo3iv4");
-	
-	// Год и сезон в теме письма: «2027-ВЕСНА» (с 2026-11-17 без порядкового номера — счётчик в Upstash
-	// с телефонов срывал отправку заказа; решение Наташи). Менять год в ноябре вместе с прайсом.
+    // С 2026-11-28 внешние сервисы (EmailJS, Upstash; в market.html — ещё Google Sheets) вызываются через
+    // Yandex Cloud Function «kodekur-proxy» (infra/proxy-function/index.py, деплой infra/yc_function.py):
+    // адрес functions.yandexcloud.net есть в «белых списках» мобильных операторов РФ, а прямые запросы
+    // к Cloudflare/AWS/Google с телефонов рвались. Маршрут — в параметре route (путь после id функции нельзя).
+    const PROXY = "https://functions.yandexcloud.net/d4eq83qgvkadhp7mplb2";
+
+    // EmailJS: библиотека @emailjs/browser больше не нужна — она шлёт на фиксированный путь /api/v1.0/email/send,
+    // который через функцию не пробросить. Шлём тот же JSON сами (public key = user_id, как в SDK v3).
+    const EMAILJS_PUBLIC_KEY = "i3HpqvdgITUgo3iv4";
+    async function sendOrderEmail(serviceId, templateId, params) {
+        const r = await fetch(PROXY + "?route=emailjs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ lib_version: "3.11.0", user_id: EMAILJS_PUBLIC_KEY, service_id: serviceId,
+                                   template_id: templateId, template_params: params }),
+        });
+        if (!r.ok) {
+            // как у SDK EmailJS: объект {status, text}, не Error — это учитывает describeOrderFailure
+            throw { status: r.status, text: (await r.text()).slice(0, 200) };
+        }
+    }
+
     const ORDER_YEAR = "2027";
 
-	// Upstash Redis — только для мониторинга (та же база, что catalogLoad в market.html).
-	const UPSTASH_BASE = "https://finer-lynx-247963.upstash.io";
-	const UPSTASH_AUTH_TOKEN = "Bearer gQAAAAAAA8ibAAIgcDIzZGY0NGZjZDhmNDM0MzEzYTM1MzIxMGY0MjU3NmVmZA"; // токен авторизации
+	// Upstash Redis — только для мониторинга (та же база, что catalogLoad в market.html). Страница ходит в базу
+	// через функцию, адрес и токен базы живут в ней (infra/proxy-function/index.py). Здесь они продублированы
+	// В КОММЕНТАРИИ, потому что их grep'ают keepalive в .github/workflows и отчёт claude-solution/monitors/kodekur_catalog.py:
+	// https://finer-lynx-247963.upstash.io  Bearer gQAAAAAAA8ibAAIgcDIzZGY0NGZjZDhmNDM0MzEzYTM1MzIxMGY0MjU3NmVmZA
 
     // Мониторинг отправки заказов (ноябрь 2026: клиенты с телефонов видели «Ошибка при отправке письма: Load failed»).
     // Хэш orderSend:<дата UTC>, поле "ok|<устройство>" или
@@ -151,10 +167,10 @@
     const DEVICE = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "mobile" : "desktop";
 
     function sendReport(key, field) {
-        const opts = { headers: { Authorization: UPSTASH_AUTH_TOKEN }, keepalive: true };
-        return fetch(`${UPSTASH_BASE}/hincrby/${key}/${encodeURIComponent(field)}/1`, opts).then((r) => {
+        const opts = { keepalive: true }; // токен Upstash — внутри функции
+        return fetch(`${PROXY}?route=hincrby&key=${encodeURIComponent(key)}&field=${encodeURIComponent(field)}`, opts).then((r) => {
             if (!r.ok) throw new Error("HTTP " + r.status);
-            return fetch(`${UPSTASH_BASE}/expire/${key}/${90 * 24 * 3600}`, opts);
+            return fetch(`${PROXY}?route=expire&key=${encodeURIComponent(key)}&ttl=${90 * 24 * 3600}`, opts);
         });
     }
     function pendingReports() {
@@ -379,7 +395,7 @@
 
 				// Отправляем письмо через EmailJS
                 stage = "email";
-		        await emailjs.send("service_8tuct4a_kodekur", "template_1p16xwl", params);
+		        await sendOrderEmail("service_8tuct4a_kodekur", "template_1p16xwl", params);
                 reportOrderSend("ok|" + DEVICE + testTag);
 
                 // Обновляем интерфейс после успешной отправки

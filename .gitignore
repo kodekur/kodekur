@@ -11,3 +11,4 @@ Thumbs.db
 node_modules/
 # версия Playwright не фиксируется — CI берёт свежую
 package-lock.json
+__pycache__/

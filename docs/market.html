@@ -120,14 +120,17 @@
         // пример использования: if (hasDigits(fifthCell.textContent)) { ... }
         const hasDigits = value => /\d/.test(value || '');
         
-        const SHEETS_HTML_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vQTTtHAJNH7OCmHvWk6DB8N4t5ddgM74H_P5dcbX4Jq4Glv7Oyy2P08HLiuf6-qu2EwXSIxsfyDC_JZ/pubhtml/sheet?headers=false&gid=0&single=true'; // "VERY NEW kodekur_price 2026"
+        // С 2026-11-28 внешние сервисы (Google Sheets, Upstash; в korzina.html — ещё EmailJS) вызываются через
+        // Yandex Cloud Function «kodekur-proxy» (infra/proxy-function/index.py, деплой infra/yc_function.py):
+        // адрес functions.yandexcloud.net есть в «белых списках» мобильных операторов РФ, а прямые запросы
+        // к Google/Cloudflare/AWS с телефонов рвались. Маршрут — в параметре route (путь после id функции нельзя).
+        const PROXY = 'https://functions.yandexcloud.net/d4eq83qgvkadhp7mplb2';
+        const SHEETS_HTML_URL = PROXY + '?route=gsheet'; // "VERY NEW kodekur_price 2026", лист gid=0 (адрес листа — в функции)
 
-        // Мониторинг загрузки прайса: пишем в Upstash Redis (та же база, что счётчик заказов
-        // в korzina.html — URL/токен там же, при смене базы менять в обоих файлах).
+        // Мониторинг загрузки прайса: пишем в Upstash Redis через функцию-прокси (URL/токен базы — в
+        // infra/proxy-function/index.py и в комментарии korzina.html для workflow/отчёта).
         // Ключ catalogLoad:<дата UTC>, поле "<строк>|<desktop|mobile>[|пометка]" → счётчик просмотров.
         // Нужно, чтобы понять, почему прайс иногда обрывается на ~200 строках (ноябрь 2026).
-        const UPSTASH_URL = "https://finer-lynx-247963.upstash.io";
-        const UPSTASH_TOKEN = "Bearer gQAAAAAAA8ibAAIgcDIzZGY0NGZjZDhmNDM0MzEzYTM1MzIxMGY0MjU3NmVmZA";
 
         // Диагностика ошибок загрузки (ноябрь 2026: 7–17% загрузок в день кончались безликим «error»,
         // почти все с телефонов). В поле пишем: этап|тип ошибки|сообщение|сколько ждали|ушёл ли посетитель|сеть.
@@ -150,10 +153,10 @@
                 const key = `catalogLoad:${day}`;
                 const device = /Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? 'mobile' : 'desktop';
                 const field = `${rowCount}|${device}` + (note ? `|${note}` : '');
-                // GET-команды как в korzina.html (POST /pipeline из браузера Upstash не принимает)
-                const opts = { headers: { Authorization: UPSTASH_TOKEN }, keepalive: true };
-                fetch(`${UPSTASH_URL}/hincrby/${key}/${encodeURIComponent(field)}/1`, opts)
-                    .then(() => fetch(`${UPSTASH_URL}/expire/${key}/${90 * 24 * 3600}`, opts))
+                // токен Upstash — внутри функции (платформа функций перехватывает заголовок Authorization)
+                const opts = { keepalive: true };
+                fetch(`${PROXY}?route=hincrby&key=${encodeURIComponent(key)}&field=${encodeURIComponent(field)}`, opts)
+                    .then(() => fetch(`${PROXY}?route=expire&key=${encodeURIComponent(key)}&ttl=${90 * 24 * 3600}`, opts))
                     .catch(() => {});
             } catch (e) { /* мониторинг не должен мешать прайсу */ }
         }
