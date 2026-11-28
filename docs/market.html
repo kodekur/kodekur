@@ -138,9 +138,15 @@
         let pageLeaving = false; // посетитель ушёл со страницы, пока прайс грузился (fetch при этом обрывается)
         window.addEventListener('pagehide', () => { pageLeaving = true; });
 
-        function describeFailure(stage, e) {
+        // сколько секунд прошло с начала загрузки страницы, корзинами (с 29.11 пишется и у успешных загрузок —
+        // смотрим, как быстро прайс приходит через функцию Яндекса)
+        function waitedBucket() {
             const sec = (Date.now() - catalogStart) / 1000;
-            const waited = sec < 1 ? '0-1s' : sec < 5 ? '1-5s' : sec < 15 ? '5-15s' : sec < 60 ? '15-60s' : '60s+';
+            return sec < 1 ? '0-1s' : sec < 5 ? '1-5s' : sec < 15 ? '5-15s' : sec < 60 ? '15-60s' : '60s+';
+        }
+
+        function describeFailure(stage, e) {
+            const waited = waitedBucket();
             const msg = String((e && e.message) || e || '').replace(/[^\w .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
             return [stage, (e && e.name) || 'Error', msg, waited,
                     pageLeaving ? 'left' : document.visibilityState,
@@ -195,7 +201,7 @@
                 stage = 'render';
                 tableDiv.innerHTML = myTable;
                 addBuyButtons(tableDiv);
-                reportCatalogLoad(receivedRows, `${chunks.length}t`);
+                reportCatalogLoad(receivedRows, `${chunks.length}t|${waitedBucket()}`); // «799|mobile|4t|1-5s»
             } catch (e) {
                 console.error('Ошибка загрузки каталога', e);
                 tableDiv.textContent = 'Ошибка загрузки каталога';

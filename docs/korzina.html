@@ -158,7 +158,7 @@
 	// https://finer-lynx-247963.upstash.io  Bearer gQAAAAAAA8ibAAIgcDIzZGY0NGZjZDhmNDM0MzEzYTM1MzIxMGY0MjU3NmVmZA
 
     // Мониторинг отправки заказов (ноябрь 2026: клиенты с телефонов видели «Ошибка при отправке письма: Load failed»).
-    // Хэш orderSend:<дата UTC>, поле "ok|<устройство>" или
+    // Хэш orderSend:<дата UTC>, поле "ok|<устройство>|<сколько ждали>" или
     // "error|<устройство>|<этап>:<тип>:<сообщение>:<ожидание>:<видимость>:<сеть>", у тестовых заказов хвост "|test".
     // Этапы: email (EmailJS), build (сборка письма). Мониторинг НИКОГДА не ждётся и не мешает заказу:
     // все запросы fire-and-forget. Если Upstash недоступен, запись откладывается в localStorage и досылается
@@ -191,9 +191,14 @@
             sendReport(key, field).catch(() => savePending(pendingReports().concat([{ key, field }])));
         } catch (e) { /* мониторинг не должен мешать заказу */ }
     }
-    function describeOrderFailure(stage, e, startedAt) {
+    // сколько секунд прошло с нажатия «Оформить», корзинами (с 29.11 пишется и у успешных заказов)
+    function waitedBucket(startedAt) {
         const sec = (Date.now() - startedAt) / 1000;
-        const waited = sec < 1 ? "0-1s" : sec < 5 ? "1-5s" : sec < 15 ? "5-15s" : sec < 60 ? "15-60s" : "60s+";
+        return sec < 1 ? "0-1s" : sec < 5 ? "1-5s" : sec < 15 ? "5-15s" : sec < 60 ? "15-60s" : "60s+";
+    }
+
+    function describeOrderFailure(stage, e, startedAt) {
+        const waited = waitedBucket(startedAt);
         // emailjs при сбое отдаёт не Error, а объект {status, text}
         const name = (e && e.name) || (e && e.status !== undefined ? "EmailJS" + e.status : "Error");
         const emailjsText = e && e.status !== undefined ? (e.text || "network error") : "";
@@ -396,7 +401,7 @@
 				// Отправляем письмо через EmailJS
                 stage = "email";
 		        await sendOrderEmail("service_8tuct4a_kodekur", "template_1p16xwl", params);
-                reportOrderSend("ok|" + DEVICE + testTag);
+                reportOrderSend("ok|" + DEVICE + "|" + waitedBucket(startedAt) + testTag); // «ok|mobile|1-5s»
 
                 // Обновляем интерфейс после успешной отправки
                 statusDiv.textContent = recipient
