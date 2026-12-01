@@ -201,7 +201,8 @@
                 stage = 'render';
                 tableDiv.innerHTML = myTable;
                 addBuyButtons(tableDiv);
-                reportCatalogLoad(receivedRows, `${chunks.length}t|${waitedBucket()}`); // «799|mobile|4t|1-5s»
+                // пятое поле — заголовок X-Kodekur-Cache от функции, откуда прайс: mem (память функции) / upstash (копия) / google (копии не было)
+                reportCatalogLoad(receivedRows, `${chunks.length}t|${waitedBucket()}|${response.headers.get('X-Kodekur-Cache') || '-'}`);
             } catch (e) {
                 console.error('Ошибка загрузки каталога', e);
                 tableDiv.textContent = 'Ошибка загрузки каталога';
